@@ -1,0 +1,797 @@
+--
+-- PostgreSQL database dump
+--
+
+-- Dumped from database version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
+-- Dumped by pg_dump version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+-- Clean existing objects so the dump can be re-run safely
+DROP TABLE IF EXISTS public.alert CASCADE;
+DROP TABLE IF EXISTS public.asset_vulnerability CASCADE;
+DROP TABLE IF EXISTS public.incident CASCADE;
+DROP TABLE IF EXISTS public.asset CASCADE;
+DROP TABLE IF EXISTS public.analyst CASCADE;
+DROP TABLE IF EXISTS public.vulnerability CASCADE;
+
+DROP TYPE IF EXISTS public.alert_source;
+DROP TYPE IF EXISTS public.incident_status;
+DROP TYPE IF EXISTS public.severity_level;
+DROP TYPE IF EXISTS public.vuln_status;
+
+--
+-- Name: alert_source; Type: TYPE; Schema: public; Owner: michal
+--
+
+CREATE TYPE public.alert_source AS ENUM (
+    'IDS',
+    'EDR',
+    'FIREWALL',
+    'ANTIVIRUS'
+);
+
+
+--
+-- Name: incident_status; Type: TYPE; Schema: public; Owner: michal
+--
+
+CREATE TYPE public.incident_status AS ENUM (
+    'new',
+    'in_progress',
+    'resolved',
+    'closed'
+);
+
+
+--
+-- Name: severity_level; Type: TYPE; Schema: public; Owner: michal
+--
+
+CREATE TYPE public.severity_level AS ENUM (
+    'low',
+    'medium',
+    'high',
+    'critical'
+);
+
+
+--
+-- Name: vuln_status; Type: TYPE; Schema: public; Owner: michal
+--
+
+CREATE TYPE public.vuln_status AS ENUM (
+    'open',
+    'patched',
+    'accepted'
+);
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: alert; Type: TABLE; Schema: public; Owner: michal
+--
+
+CREATE TABLE public.alert (
+    id bigint NOT NULL,
+    asset_id integer NOT NULL,
+    source public.alert_source NOT NULL,
+    severity public.severity_level NOT NULL,
+    src_ip inet,
+    raw_log jsonb,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    incident_id integer
+);
+
+
+--
+-- Name: TABLE alert; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON TABLE public.alert IS 'Alerty bezpieczeństwa generowane przez systemy monitoringu SOC';
+
+
+--
+-- Name: COLUMN alert.id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.id IS 'Identyfikator alertu bezpieczeństwa';
+
+
+--
+-- Name: COLUMN alert.asset_id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.asset_id IS 'Zasób, którego dotyczy  wygenerowany alert';
+
+
+--
+-- Name: COLUMN alert.source; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.source IS 'System bezpieczeństwa będący źródłem alertu';
+
+
+--
+-- Name: COLUMN alert.severity; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.severity IS 'Krytyczność alertu';
+
+
+--
+-- Name: COLUMN alert.src_ip; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.src_ip IS 'Zewnętrzny lub wewnętrzny adres IP źródła ataku';
+
+
+--
+-- Name: COLUMN alert.raw_log; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.raw_log IS 'Surowy log z systemu źródłowego w formacie JSON';
+
+
+--
+-- Name: COLUMN alert.created_at; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.created_at IS 'Data i czas odebrania alertu';
+
+
+--
+-- Name: COLUMN alert.incident_id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.alert.incident_id IS 'Powiązany incydent, do  którego przypisano alert';
+
+
+--
+-- Name: alert_id_seq; Type: SEQUENCE; Schema: public; Owner: michal
+--
+
+CREATE SEQUENCE public.alert_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: alert_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: michal
+--
+
+ALTER SEQUENCE public.alert_id_seq OWNED BY public.alert.id;
+
+
+--
+-- Name: SEQUENCE alert_id_seq; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON SEQUENCE public.alert_id_seq IS 'Odpowiada za zwiększanie id w tabeli alert';
+
+
+--
+-- Name: analyst; Type: TABLE; Schema: public; Owner: michal
+--
+
+CREATE TABLE public.analyst (
+    id integer NOT NULL,
+    full_name character varying(80) NOT NULL,
+    email character varying(100) NOT NULL,
+    tier smallint DEFAULT 1 NOT NULL,
+    db_login character varying(30) NOT NULL,
+    CONSTRAINT analyst_email_check CHECK (((email)::text ~~ '%@firma.pl'::text)),
+    CONSTRAINT analyst_full_name_check CHECK ((length(TRIM(BOTH FROM full_name)) > 0)),
+    CONSTRAINT analyst_tier_check CHECK ((tier = ANY (ARRAY[1, 2, 3])))
+);
+
+
+--
+-- Name: TABLE analyst; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON TABLE public.analyst IS 'Przechowuje dane o analitykach SOC';
+
+
+--
+-- Name: COLUMN analyst.id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.analyst.id IS 'Identyfikator analityka SOC';
+
+
+--
+-- Name: COLUMN analyst.full_name; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.analyst.full_name IS 'Imię i nazwisko analityka';
+
+
+--
+-- Name: COLUMN analyst.email; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.analyst.email IS 'Służbowy adres e-mail analityka';
+
+
+--
+-- Name: COLUMN analyst.tier; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.analyst.tier IS 'Poziom wsparcia analityka (L1 / L2 / L3)';
+
+
+--
+-- Name: COLUMN analyst.db_login; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.analyst.db_login IS 'Login do bazy danych (używany do mapowania ról i uprawnień)';
+
+
+--
+-- Name: analyst_id_seq; Type: SEQUENCE; Schema: public; Owner: michal
+--
+
+CREATE SEQUENCE public.analyst_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: analyst_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: michal
+--
+
+ALTER SEQUENCE public.analyst_id_seq OWNED BY public.analyst.id;
+
+
+--
+-- Name: SEQUENCE analyst_id_seq; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON SEQUENCE public.analyst_id_seq IS 'Odpowiada za zwiększanie id w tabeli analyst';
+
+
+--
+-- Name: asset; Type: TABLE; Schema: public; Owner: michal
+--
+
+CREATE TABLE public.asset (
+    id integer NOT NULL,
+    hostname character varying(63) NOT NULL,
+    ip inet NOT NULL,
+    os character varying(30) NOT NULL,
+    department character varying(40) NOT NULL,
+    criticality smallint DEFAULT 1 NOT NULL,
+    CONSTRAINT asset_criticality_check CHECK (((criticality >= 1) AND (criticality <= 5))),
+    CONSTRAINT asset_department_check CHECK (((department)::text = ANY ((ARRAY['IT'::character varying, 'HR'::character varying, 'Finance'::character varying, 'SOC'::character varying, 'Sales'::character varying, 'R&D'::character varying])::text[])))
+);
+
+
+--
+-- Name: TABLE asset; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON TABLE public.asset IS 'Przechowuje dane o zasobach firmy';
+
+
+--
+-- Name: COLUMN asset.id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset.id IS 'Identyfikator zasobu (urządzenia/serwera)';
+
+
+--
+-- Name: COLUMN asset.hostname; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset.hostname IS 'Nazwa hosta w sieci, np. srv-db-01';
+
+
+--
+-- Name: COLUMN asset.ip; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset.ip IS 'Adres IP przypisany do zasobu';
+
+
+--
+-- Name: COLUMN asset.os; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset.os IS 'System operacyjny zainstalowany na zasobie';
+
+
+--
+-- Name: COLUMN asset.department; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset.department IS 'Dział firmy, do którego należy zasób';
+
+
+--
+-- Name: COLUMN asset.criticality; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset.criticality IS 'Poziom krytyczności zasobu dla biznesu (1 - niski, 5 - krytyczny)';
+
+
+--
+-- Name: asset_id_seq; Type: SEQUENCE; Schema: public; Owner: michal
+--
+
+CREATE SEQUENCE public.asset_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: asset_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: michal
+--
+
+ALTER SEQUENCE public.asset_id_seq OWNED BY public.asset.id;
+
+
+--
+-- Name: SEQUENCE asset_id_seq; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON SEQUENCE public.asset_id_seq IS 'Odpowiada za zwiększanie id w tabeli asset';
+
+
+--
+-- Name: asset_vulnerability; Type: TABLE; Schema: public; Owner: michal
+--
+
+CREATE TABLE public.asset_vulnerability (
+    asset_id integer NOT NULL,
+    cve_id character varying(20) NOT NULL,
+    detected_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    status public.vuln_status DEFAULT 'open'::public.vuln_status NOT NULL,
+    patched_at timestamp without time zone,
+    CONSTRAINT asset_vulnerability_check CHECK (((patched_at IS NULL) OR (patched_at >= detected_at)))
+);
+
+
+--
+-- Name: TABLE asset_vulnerability; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON TABLE public.asset_vulnerability IS 'Powiązanie zasobów z wykrytymi na nich podatnościami CVE';
+
+
+--
+-- Name: COLUMN asset_vulnerability.asset_id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset_vulnerability.asset_id IS 'Identyfikator zasobu dotkniętego podatnością';
+
+
+--
+-- Name: COLUMN asset_vulnerability.cve_id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset_vulnerability.cve_id IS 'Identyfikator wykrytej podatności CVE';
+
+
+--
+-- Name: COLUMN asset_vulnerability.detected_at; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset_vulnerability.detected_at IS 'Data i czas wykrycia podatności na zasobie';
+
+
+--
+-- Name: COLUMN asset_vulnerability.status; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset_vulnerability.status IS 'Status obsługi podatności na zasobie';
+
+
+--
+-- Name: COLUMN asset_vulnerability.patched_at; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.asset_vulnerability.patched_at IS 'Data i czas załatania podatności';
+
+
+--
+-- Name: incident; Type: TABLE; Schema: public; Owner: michal
+--
+
+CREATE TABLE public.incident (
+    id integer NOT NULL,
+    title character varying(150) NOT NULL,
+    severity public.severity_level NOT NULL,
+    status public.incident_status DEFAULT 'new'::public.incident_status NOT NULL,
+    opened_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    resolved_at timestamp without time zone,
+    analyst_id integer,
+    root_cause_cve character varying(20),
+    timeline jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT incident_check CHECK (((resolved_at IS NULL) OR (resolved_at >= opened_at))),
+    CONSTRAINT incident_title_check CHECK ((length(TRIM(BOTH FROM title)) > 0))
+);
+
+
+--
+-- Name: TABLE incident; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON TABLE public.incident IS 'Incydenty bezpieczeństwa obsługiwane przez zespół SOC';
+
+
+--
+-- Name: COLUMN incident.id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.id IS 'Identyfikator incydentu bezpieczeństwa';
+
+
+--
+-- Name: COLUMN incident.title; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.title IS 'Krótki tytuł podsumowujący incydent';
+
+
+--
+-- Name: COLUMN incident.severity; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.severity IS 'Poziom krytyczności incydentu';
+
+
+--
+-- Name: COLUMN incident.status; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.status IS 'Aktualny status obsługi incydentu';
+
+
+--
+-- Name: COLUMN incident.opened_at; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.opened_at IS 'Data i czas utworzenia incydentu';
+
+
+--
+-- Name: COLUMN incident.resolved_at; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.resolved_at IS 'Data i czas rozwiązania incydentu';
+
+
+--
+-- Name: COLUMN incident.analyst_id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.analyst_id IS 'Analityk przypisany do obsługi incydentu';
+
+
+--
+-- Name: COLUMN incident.root_cause_cve; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.root_cause_cve IS 'Podatność CVE będąca pierwotną przyczyną udanego ataku';
+
+
+--
+-- Name: COLUMN incident.timeline; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.incident.timeline IS 'Historia zmian i działań podjętych w ramach incydentu';
+
+
+--
+-- Name: incident_id_seq; Type: SEQUENCE; Schema: public; Owner: michal
+--
+
+CREATE SEQUENCE public.incident_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: incident_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: michal
+--
+
+ALTER SEQUENCE public.incident_id_seq OWNED BY public.incident.id;
+
+
+--
+-- Name: SEQUENCE incident_id_seq; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON SEQUENCE public.incident_id_seq IS 'Odpowiada za zwiększanie id w tabeli incident';
+
+
+--
+-- Name: vulnerability; Type: TABLE; Schema: public; Owner: michal
+--
+
+CREATE TABLE public.vulnerability (
+    cve_id character varying(20) NOT NULL,
+    cvss numeric(3,1) NOT NULL,
+    published date NOT NULL,
+    description text NOT NULL,
+    CONSTRAINT vulnerability_cve_id_check CHECK (((cve_id)::text ~ '^CVE-[0-9]{4}-[0-9]{4,}$'::text)),
+    CONSTRAINT vulnerability_cvss_check CHECK (((cvss >= 0.0) AND (cvss <= 10.0))),
+    CONSTRAINT vulnerability_published_check CHECK ((published <= CURRENT_DATE))
+);
+
+
+--
+-- Name: TABLE vulnerability; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON TABLE public.vulnerability IS 'Przechowuje informacje o znanych podatnościach CVE';
+
+
+--
+-- Name: COLUMN vulnerability.cve_id; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.vulnerability.cve_id IS 'Identyfikator podatności w bazie CVE';
+
+
+--
+-- Name: COLUMN vulnerability.cvss; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.vulnerability.cvss IS 'Ocena skali zagrożenia wg CVSS';
+
+
+--
+-- Name: COLUMN vulnerability.published; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.vulnerability.published IS 'Data oficjalnej publikacji podatności';
+
+
+--
+-- Name: COLUMN vulnerability.description; Type: COMMENT; Schema: public; Owner: michal
+--
+
+COMMENT ON COLUMN public.vulnerability.description IS 'Szczegółowy opis techniczny podatności';
+
+
+--
+-- Name: alert id; Type: DEFAULT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.alert ALTER COLUMN id SET DEFAULT nextval('public.alert_id_seq'::regclass);
+
+
+--
+-- Name: analyst id; Type: DEFAULT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.analyst ALTER COLUMN id SET DEFAULT nextval('public.analyst_id_seq'::regclass);
+
+
+--
+-- Name: asset id; Type: DEFAULT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.asset ALTER COLUMN id SET DEFAULT nextval('public.asset_id_seq'::regclass);
+
+
+--
+-- Name: incident id; Type: DEFAULT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.incident ALTER COLUMN id SET DEFAULT nextval('public.incident_id_seq'::regclass);
+
+
+--
+-- Data for Name: alert; Type: TABLE DATA; Schema: public; Owner: michal
+--
+
+COPY public.alert (id, asset_id, source, severity, src_ip, raw_log, created_at, incident_id) FROM stdin;
+\.
+
+
+--
+-- Data for Name: analyst; Type: TABLE DATA; Schema: public; Owner: michal
+--
+
+COPY public.analyst (id, full_name, email, tier, db_login) FROM stdin;
+\.
+
+
+--
+-- Data for Name: asset; Type: TABLE DATA; Schema: public; Owner: michal
+--
+
+COPY public.asset (id, hostname, ip, os, department, criticality) FROM stdin;
+\.
+
+
+--
+-- Data for Name: asset_vulnerability; Type: TABLE DATA; Schema: public; Owner: michal
+--
+
+COPY public.asset_vulnerability (asset_id, cve_id, detected_at, status, patched_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: incident; Type: TABLE DATA; Schema: public; Owner: michal
+--
+
+COPY public.incident (id, title, severity, status, opened_at, resolved_at, analyst_id, root_cause_cve, timeline) FROM stdin;
+\.
+
+
+--
+-- Data for Name: vulnerability; Type: TABLE DATA; Schema: public; Owner: michal
+--
+
+COPY public.vulnerability (cve_id, cvss, published, description) FROM stdin;
+\.
+
+
+--
+-- Name: alert_id_seq; Type: SEQUENCE SET; Schema: public; Owner: michal
+--
+
+SELECT pg_catalog.setval('public.alert_id_seq', 1, false);
+
+
+--
+-- Name: analyst_id_seq; Type: SEQUENCE SET; Schema: public; Owner: michal
+--
+
+SELECT pg_catalog.setval('public.analyst_id_seq', 1, false);
+
+
+--
+-- Name: asset_id_seq; Type: SEQUENCE SET; Schema: public; Owner: michal
+--
+
+SELECT pg_catalog.setval('public.asset_id_seq', 1, false);
+
+
+--
+-- Name: incident_id_seq; Type: SEQUENCE SET; Schema: public; Owner: michal
+--
+
+SELECT pg_catalog.setval('public.incident_id_seq', 1, false);
+
+
+--
+-- Name: alert alert_pkey; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.alert
+    ADD CONSTRAINT alert_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: analyst analyst_db_login_key; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.analyst
+    ADD CONSTRAINT analyst_db_login_key UNIQUE (db_login);
+
+
+--
+-- Name: analyst analyst_email_key; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.analyst
+    ADD CONSTRAINT analyst_email_key UNIQUE (email);
+
+
+--
+-- Name: analyst analyst_pkey; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.analyst
+    ADD CONSTRAINT analyst_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: asset asset_hostname_key; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.asset
+    ADD CONSTRAINT asset_hostname_key UNIQUE (hostname);
+
+
+--
+-- Name: asset asset_ip_key; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.asset
+    ADD CONSTRAINT asset_ip_key UNIQUE (ip);
+
+
+--
+-- Name: asset asset_pkey; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.asset
+    ADD CONSTRAINT asset_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: asset_vulnerability asset_vulnerability_pkey; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.asset_vulnerability
+    ADD CONSTRAINT asset_vulnerability_pkey PRIMARY KEY (asset_id, cve_id);
+
+
+--
+-- Name: incident incident_pkey; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.incident
+    ADD CONSTRAINT incident_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: vulnerability vulnerability_pkey; Type: CONSTRAINT; Schema: public; Owner: michal
+--
+
+ALTER TABLE ONLY public.vulnerability
+    ADD CONSTRAINT vulnerability_pkey PRIMARY KEY (cve_id);
+
+
+--
+-- Foreign Keys (relacje między tabelami)
+--
+
+ALTER TABLE ONLY public.asset_vulnerability
+    ADD CONSTRAINT asset_vulnerability_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.asset(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.asset_vulnerability
+    ADD CONSTRAINT asset_vulnerability_cve_id_fkey FOREIGN KEY (cve_id) REFERENCES public.vulnerability(cve_id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.alert
+    ADD CONSTRAINT alert_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.asset(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.alert
+    ADD CONSTRAINT alert_incident_id_fkey FOREIGN KEY (incident_id) REFERENCES public.incident(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.incident
+    ADD CONSTRAINT incident_analyst_id_fkey FOREIGN KEY (analyst_id) REFERENCES public.analyst(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.incident
+    ADD CONSTRAINT incident_root_cause_cve_fkey FOREIGN KEY (root_cause_cve) REFERENCES public.vulnerability(cve_id) ON DELETE RESTRICT;
+
+
+--
+-- PostgreSQL database dump complete
+--
+
