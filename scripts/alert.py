@@ -32,12 +32,12 @@ def generate_log(alert: Alert) -> str:
             "ip": generate_random_ip(ip_class="B"),
         },
     }
-    return json.dumps(payload, indent=4)
+    return json.dumps(payload)
 
-def generateAlertsForIncident(amount: int, asset_id: int, incident: Incident):
+def generateAlertsForIncident(amount: int, asset_id: int, incident: Incident, start_id: int):
     for i in range(amount):
         alert = Alert(
-            id=i,
+            id=start_id + i,
             asset_id=asset_id,
             source=random.choice(list(AlertSource)),
             severity=random.choice(list(Severity)),

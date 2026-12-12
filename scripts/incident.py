@@ -23,25 +23,28 @@ class Incident:
     def __str__(self):
         return f"Incident ID={self.id}, Title={self.title}, Severity={self.severity}, Status={self.status}, Opened At={self.opened_at}, Resolved At={self.resolved_at}, Analyst ID={self.analyst_id}, Root Cause CVE={self.root_cause_cve}, Timeline={self.timeline}"
 
-def generate_timeline(timestamps):
+def generate_timeline(timestamps, event_count):
     events = [
         {"timestamp": timestamps[0], "description": "Incident detected"},
         {"timestamp": timestamps[1], "description": "Incident investigated"},
         {"timestamp": timestamps[2], "description": "Incident resolved"},
     ]
-    return json.dumps(events, indent=4)
+    return json.dumps(events[:event_count])
 
 def generate_incident(id, analyst_id, cve):
     timestamps = [generate_random_timestamp() for _ in range(3)]
     timestamps.sort()
+    status = random.choice(list(IncidentStatus))
+    is_resolved = status in (IncidentStatus.RESOLVED, IncidentStatus.CLOSED)
+    event_count = 3 if is_resolved else (2 if status == IncidentStatus.IN_PROGRESS else 1)
     return Incident(
         id=id,
         title=f"Incident {id}",
         severity=random.choice(list(Severity)),
-        status=random.choice(list(IncidentStatus)),
+        status=status,
         opened_at=timestamps[0],
-        resolved_at=timestamps[2],
+        resolved_at=timestamps[2] if is_resolved else None,
         analyst_id=analyst_id,
         root_cause_cve=cve.cve_id,
-        timeline=generate_timeline(timestamps)
+        timeline=generate_timeline(timestamps, event_count)
     )

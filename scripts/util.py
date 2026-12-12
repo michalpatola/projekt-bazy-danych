@@ -18,8 +18,6 @@ def generate_random_ip(ip_class=None):
     else:
         return f"{random.randint(1, 255)}.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(0, 255)}"
 
-def generate_random_timestamp():
-    start = datetime(2020, 1, 1)
-    end = datetime(2024, 12, 31)
+def generate_random_timestamp(start=datetime(2020, 1, 1), end=datetime(2024, 12, 31)):
     random_date = start + (end - start) * random.random()
     return random_date.isoformat()

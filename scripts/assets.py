@@ -21,7 +21,7 @@ network_device_hostname = ["SwitchFloor1North", "SwitchFloor1South", "SwitchFloo
 def generate_assets():
     for i, hostname in enumerate(host_hostname):
         yield Asset(
-            id=i,
+            id=i + 1,
             hostname=hostname,
             ip=f"192.168.1.{i+1}",
             os=host_os[i % len(host_os)],
@@ -30,7 +30,7 @@ def generate_assets():
         )
     for i, hostname in enumerate(network_device_hostname):
         yield Asset(
-            id=i + len(host_hostname),
+            id=i + 1 + len(host_hostname),
             hostname=hostname,
             ip=f"10.0.0.{i+1}",
             os=network_device_os[i % len(network_device_os)],

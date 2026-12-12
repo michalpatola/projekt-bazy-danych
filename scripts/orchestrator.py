@@ -12,11 +12,11 @@ assets = list(generate_assets())
 incidents = []
 alerts = []
 
-for i in range(1000):
+for i in range(1, 1001):
     incidents.append(generate_incident(i, random.choice(analysts).id, random.choice(cves))) 
 
 for incident in incidents:
-    alerts.extend(generateAlertsForIncident(15, random.choice(assets).id, incident))
+    alerts.extend(generateAlertsForIncident(15, random.choice(assets).id, incident, len(alerts) + 1))
 
 asset_vulnerabilities = list(generateAssetVulnerabilities(assets, cves))
 

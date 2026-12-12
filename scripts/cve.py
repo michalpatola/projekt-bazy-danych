@@ -30,11 +30,15 @@ descriptions = [
 ]
 
 def generateCves(amount):
-    result = []
+    seen = set()
     for _ in range(amount):
         year = random.randint(2000, 2024)
+        cve_id = generateCveId(year)
+        while cve_id in seen:
+            cve_id = generateCveId(year)
+        seen.add(cve_id)
         yield CVE(
-            cve_id=generateCveId(year),
+            cve_id=cve_id,
             cvss=generateCvss(),
             published=generatePublished(year),
             description=random.choice(descriptions)
