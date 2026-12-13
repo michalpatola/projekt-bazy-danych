@@ -20,26 +20,26 @@ for incident in incidents:
 
 asset_vulnerabilities = list(generateAssetVulnerabilities(assets, cves))
 
-with open("analysts", "w") as analyst_file:
+with open("analysts.data", "w") as analyst_file:
     for analyst in analysts:
         analyst_file.write(str(analyst) + "\n")
 
-with open("assets", "w") as asset_file:
+with open("assets.data", "w") as asset_file:
     for asset in assets:
         asset_file.write(str(asset) + "\n")
 
-with open("asset_vulnerabilities", "w") as av_file:
+with open("asset_vulnerabilities.data", "w") as av_file:
     for av in asset_vulnerabilities:
         av_file.write(str(av) + "\n")
 
-with open("cves", "w") as cve_file:
+with open("cves.data", "w") as cve_file:
     for cve in cves:
         cve_file.write(str(cve) + "\n")
 
-with open("incidents", "w") as incident_file:
+with open("incidents.data", "w") as incident_file:
     for incident in incidents:
         incident_file.write(str(incident) + "\n")
 
-with open("alerts", "w") as alert_file:
+with open("alerts.data", "w") as alert_file:
     for alert in alerts:
         alert_file.write(str(alert) + "\n")
