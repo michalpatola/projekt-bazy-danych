@@ -11,6 +11,11 @@ class Asset:
     
     def __str__(self):
         return f"id={self.id}, criticality={self.criticality}, {self.hostname}, {self.ip}, {self.os}, {self.department}"
+
+    SQL_COLUMNS = ["id", "hostname", "ip", "os", "department", "criticality"]
+
+    def to_sql_row(self):
+        return (self.id, self.hostname, self.ip, self.os, self.department, self.criticality)
     
 departments = ["IT", "HR", "Finance", "SOC", "Sales", "R&D"]
 network_device_os = ["Cisco IOS", "Red Hat", "PAN-OS"]

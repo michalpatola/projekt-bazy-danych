@@ -23,6 +23,12 @@ class Alert:
     def __str__(self):
         return f"Alert ID={self.id}, Asset ID={self.asset_id}, Source={self.source}, Severity={self.severity}, Source IP={self.source_ip}, Raw Log={self.raw_log}, Created At={self.created_at}, Incident ID={self.incident_id}"
 
+    SQL_COLUMNS = ["id", "asset_id", "source", "severity", "src_ip", "raw_log", "created_at", "incident_id"]
+
+    def to_sql_row(self):
+        return (self.id, self.asset_id, self.source.name, self.severity.name.lower(), self.source_ip,
+                self.raw_log, self.created_at, self.incident_id)
+
 def generate_log(alert: Alert) -> str:
     payload = {
         "asset": alert.asset_id,

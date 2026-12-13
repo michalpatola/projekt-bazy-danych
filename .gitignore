@@ -1,4 +1,3 @@
 __pycache__/
 
-# orchestrator.py output
-*.data
+soc_data.sql

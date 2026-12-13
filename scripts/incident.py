@@ -23,6 +23,12 @@ class Incident:
     def __str__(self):
         return f"Incident ID={self.id}, Title={self.title}, Severity={self.severity}, Status={self.status}, Opened At={self.opened_at}, Resolved At={self.resolved_at}, Analyst ID={self.analyst_id}, Root Cause CVE={self.root_cause_cve}, Timeline={self.timeline}"
 
+    SQL_COLUMNS = ["id", "title", "severity", "status", "opened_at", "resolved_at", "analyst_id", "root_cause_cve", "timeline"]
+
+    def to_sql_row(self):
+        return (self.id, self.title, self.severity.name.lower(), self.status.name.lower(), self.opened_at,
+                self.resolved_at, self.analyst_id, self.root_cause_cve, self.timeline)
+
 def generate_timeline(timestamps, event_count):
     events = [
         {"timestamp": timestamps[0], "description": "Incident detected"},

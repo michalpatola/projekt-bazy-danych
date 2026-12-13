@@ -17,6 +17,11 @@ class Analyst():
     def __str__(self):
         return f"id={self.id}, {self.tier.name}, {self.full_name}, {self.email}, {self.db_login}"
 
+    SQL_COLUMNS = ["id", "full_name", "email", "tier", "db_login"]
+
+    def to_sql_row(self):
+        return (self.id, self.full_name, self.email, self.tier.value, self.db_login)
+
 surnames = ["Pork", "Analyst", "Switch", "Router", "Hub", "Johanson"]
 
 def generate_analysts():

@@ -9,6 +9,11 @@ class CVE:
     def __str__(self):
         return f"CVE ID={self.cve_id}, CVSS={self.cvss}, Published={self.published}, Description={self.description}"
 
+    SQL_COLUMNS = ["cve_id", "cvss", "published", "description"]
+
+    def to_sql_row(self):
+        return (self.cve_id, self.cvss, self.published, self.description)
+
 def generateCveId(year):
     return f"CVE-{year}-{random.randint(1000, 9999)}"
 def generateCvss():
