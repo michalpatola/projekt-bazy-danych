@@ -195,7 +195,7 @@ CREATE TABLE public.analyst (
     email character varying(100) NOT NULL,
     tier smallint DEFAULT 1 NOT NULL,
     db_login character varying(30) NOT NULL,
-    CONSTRAINT analyst_email_check CHECK (((email)::text ~~ '%@firma.pl'::text)),
+    CONSTRAINT analyst_email_check CHECK (((email)::text ~~ '%@orangesoc.com'::text)),
     CONSTRAINT analyst_full_name_check CHECK ((length(TRIM(BOTH FROM full_name)) > 0)),
     CONSTRAINT analyst_tier_check CHECK ((tier = ANY (ARRAY[1, 2, 3])))
 );
