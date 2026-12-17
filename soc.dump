@@ -25,6 +25,10 @@ ALTER TABLE IF EXISTS ONLY public.asset_vulnerability DROP CONSTRAINT IF EXISTS 
 ALTER TABLE IF EXISTS ONLY public.asset_vulnerability DROP CONSTRAINT IF EXISTS asset_vulnerability_asset_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.alert DROP CONSTRAINT IF EXISTS alert_incident_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.alert DROP CONSTRAINT IF EXISTS alert_asset_id_fkey;
+DROP TRIGGER IF EXISTS incident_status_change_trg ON public.incident;
+DROP TRIGGER IF EXISTS incident_initial_timeline_trg ON public.incident;
+DROP TRIGGER IF EXISTS asset_vuln_patched_trg ON public.asset_vulnerability;
+DROP TRIGGER IF EXISTS alert_escalate_incident_severity_trg ON public.alert;
 DROP INDEX IF EXISTS public.idx_asset_vulnerability_cve_id;
 DROP INDEX IF EXISTS public.idx_alert_raw_log;
 DROP INDEX IF EXISTS public.idx_alert_incident_id;
@@ -53,6 +57,13 @@ DROP SEQUENCE IF EXISTS public.analyst_id_seq;
 DROP TABLE IF EXISTS public.analyst;
 DROP SEQUENCE IF EXISTS public.alert_id_seq;
 DROP TABLE IF EXISTS public.alert;
+DROP FUNCTION IF EXISTS public.incident_status_change_fn();
+DROP FUNCTION IF EXISTS public.incident_initial_timeline_fn();
+DROP FUNCTION IF EXISTS public.get_analyst_open_incidents(p_analyst_id integer);
+DROP FUNCTION IF EXISTS public.count_open_vulns(p_asset_id integer);
+DROP FUNCTION IF EXISTS public.assign_alert_to_incident(p_alert_id bigint, p_incident_id integer);
+DROP FUNCTION IF EXISTS public.asset_vuln_patched_fn();
+DROP FUNCTION IF EXISTS public.alert_escalate_incident_severity_fn();
 DROP TYPE IF EXISTS public.vuln_status;
 DROP TYPE IF EXISTS public.severity_level;
 DROP TYPE IF EXISTS public.incident_status;
@@ -117,6 +128,217 @@ CREATE TYPE public.vuln_status AS ENUM (
     'patched',
     'accepted'
 );
+
+
+--
+-- Name: alert_escalate_incident_severity_fn(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.alert_escalate_incident_severity_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        UPDATE public.incident
+        SET severity = NEW.severity,
+            timeline = timeline || jsonb_build_array(
+                jsonb_build_object(
+                    'event', 'severity_escalated',
+                    'timestamp', CURRENT_TIMESTAMP,
+                    'by', CURRENT_USER,
+                    'alert_id', NEW.id,
+                    'old_severity', severity,
+                    'new_severity', NEW.severity
+                )
+            )
+        WHERE id = NEW.incident_id
+          AND severity < NEW.severity;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: asset_vuln_patched_fn(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.asset_vuln_patched_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        IF NEW.status = 'patched' THEN
+            IF NEW.patched_at IS NULL THEN
+                NEW.patched_at := CURRENT_TIMESTAMP;
+            END IF;
+        ELSE
+            NEW.patched_at := NULL;
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: assign_alert_to_incident(bigint, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.assign_alert_to_incident(p_alert_id bigint, p_incident_id integer) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+	v_status public.incident_status;
+BEGIN
+	SELECT status INTO v_status
+	FROM public.incident
+	WHERE id = p_incident_id;
+
+	IF NOT FOUND THEN
+		RAISE EXCEPTION 'Incydent o id % nie istnieje', p_incident_id;
+	END IF;
+
+	IF v_status = 'closed' THEN
+		RAISE EXCEPTION 'Nie mozna podpiac alertu pod zamkniety incydent (id %)', p_incident_id;
+	END IF;
+
+	UPDATE public.alert
+	SET incident_id = p_incident_id
+	WHERE id = p_alert_id;
+
+	IF NOT FOUND THEN
+		RAISE EXCEPTION 'Alert o id % nie istnieje', p_alert_id;
+	END IF;
+
+	UPDATE public.incident
+	SET timeline = timeline || jsonb_build_object(
+		'timestamp', CURRENT_TIMESTAMP,
+		'event', 'alert_assigned',
+		'alert_id', p_alert_id,
+		'by', CURRENT_USER
+	)
+	WHERE id = p_incident_id;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION assign_alert_to_incident(p_alert_id bigint, p_incident_id integer); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.assign_alert_to_incident(p_alert_id bigint, p_incident_id integer) IS 'Podpina alert pod otwarty incydent i dopisuje zdarzenie do incident.timeline';
+
+
+--
+-- Name: count_open_vulns(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.count_open_vulns(p_asset_id integer) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+	v_count INT;
+BEGIN
+	SELECT COUNT(*) INTO v_count FROM public.asset_vulnerability WHERE asset_id = p_asset_id AND status = 'open';
+	RETURN v_count;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION count_open_vulns(p_asset_id integer); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.count_open_vulns(p_asset_id integer) IS 'Zwraca liczbę otwartych podatności CVE przypisanych do danego zasobu';
+
+
+--
+-- Name: get_analyst_open_incidents(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_analyst_open_incidents(p_analyst_id integer) RETURNS TABLE(incident_id integer, title character varying, severity public.severity_level, status public.incident_status, opened_at timestamp with time zone, alert_count bigint)
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	RETURN QUERY
+	SELECT
+		i.id,
+		i.title,
+		i.severity,
+		i.status,
+		i.opened_at,
+		COUNT(a.id)
+	FROM public.incident i
+	LEFT JOIN public.alert a ON a.incident_id = i.id
+	WHERE i.analyst_id = p_analyst_id
+	  AND i.status IN ('new', 'in_progress')
+	GROUP BY i.id, i.title, i.severity, i.status, i.opened_at
+	ORDER BY i.severity DESC, i.opened_at ASC;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION get_analyst_open_incidents(p_analyst_id integer); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.get_analyst_open_incidents(p_analyst_id integer) IS 'Zwraca tabelę aktywnych incydentów (new / in_progress) przypisanych do analityka wraz z liczbą alertów';
+
+
+--
+-- Name: incident_initial_timeline_fn(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.incident_initial_timeline_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        IF NEW.timeline = '[]'::jsonb THEN
+            NEW.timeline := jsonb_build_array(
+                jsonb_build_object(
+                    'event', 'incident_opened',
+                    'timestamp', CURRENT_TIMESTAMP,
+                    'by', CURRENT_USER
+                )
+            );
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: incident_status_change_fn(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.incident_status_change_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        -- Ustawienie lub wyczyszczenie resolved_at zależnie od nowego statusu
+        IF NEW.status IN ('resolved', 'closed') THEN
+            IF NEW.resolved_at IS NULL THEN
+                NEW.resolved_at := CURRENT_TIMESTAMP;
+            END IF;
+        ELSIF NEW.status IN ('new', 'in_progress') THEN
+            NEW.resolved_at := NULL;
+        END IF;
+
+        -- Dopisanie wpisu audytowego na koniec tablicy JSONB w kolumnie timeline
+        NEW.timeline := NEW.timeline || jsonb_build_array(
+            jsonb_build_object(
+                'event', 'status_changed',
+                'timestamp', CURRENT_TIMESTAMP,
+                'by', CURRENT_USER,
+                'old_status', OLD.status,
+                'new_status', NEW.status
+            )
+        );
+
+        -- Zwrócenie zmodyfikowanego wiersza do zapisu
+        RETURN NEW;
+    END;
+    $$;
 
 
 SET default_tablespace = '';
@@ -853,6 +1075,34 @@ CREATE INDEX idx_asset_vulnerability_cve_id ON public.asset_vulnerability USING 
 
 
 --
+-- Name: alert alert_escalate_incident_severity_trg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER alert_escalate_incident_severity_trg AFTER INSERT OR UPDATE OF incident_id ON public.alert FOR EACH ROW WHEN ((new.incident_id IS NOT NULL)) EXECUTE FUNCTION public.alert_escalate_incident_severity_fn();
+
+
+--
+-- Name: asset_vulnerability asset_vuln_patched_trg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER asset_vuln_patched_trg BEFORE INSERT OR UPDATE ON public.asset_vulnerability FOR EACH ROW EXECUTE FUNCTION public.asset_vuln_patched_fn();
+
+
+--
+-- Name: incident incident_initial_timeline_trg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER incident_initial_timeline_trg BEFORE INSERT ON public.incident FOR EACH ROW EXECUTE FUNCTION public.incident_initial_timeline_fn();
+
+
+--
+-- Name: incident incident_status_change_trg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER incident_status_change_trg BEFORE UPDATE OF status ON public.incident FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.incident_status_change_fn();
+
+
+--
 -- Name: alert alert_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -898,6 +1148,109 @@ ALTER TABLE ONLY public.incident
 
 ALTER TABLE ONLY public.incident
     ADD CONSTRAINT incident_root_cause_cve_fkey FOREIGN KEY (root_cause_cve) REFERENCES public.vulnerability(cve_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -
+--
+
+REVOKE USAGE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO soc_tier1;
+GRANT USAGE ON SCHEMA public TO soc_tier2;
+GRANT USAGE ON SCHEMA public TO soc_tier3_manager;
+GRANT USAGE ON SCHEMA public TO sensor_ingest;
+
+
+--
+-- Name: TABLE alert; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.alert TO soc_tier1;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert TO soc_tier3_manager;
+GRANT INSERT ON TABLE public.alert TO sensor_ingest;
+
+
+--
+-- Name: COLUMN alert.incident_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE(incident_id) ON TABLE public.alert TO soc_tier1;
+
+
+--
+-- Name: SEQUENCE alert_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,USAGE ON SEQUENCE public.alert_id_seq TO soc_tier3_manager;
+GRANT SELECT,USAGE ON SEQUENCE public.alert_id_seq TO sensor_ingest;
+
+
+--
+-- Name: TABLE analyst; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.analyst TO soc_tier1;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.analyst TO soc_tier3_manager;
+
+
+--
+-- Name: SEQUENCE analyst_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,USAGE ON SEQUENCE public.analyst_id_seq TO soc_tier3_manager;
+
+
+--
+-- Name: TABLE asset; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.asset TO soc_tier1;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.asset TO soc_tier3_manager;
+GRANT SELECT ON TABLE public.asset TO sensor_ingest;
+
+
+--
+-- Name: SEQUENCE asset_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,USAGE ON SEQUENCE public.asset_id_seq TO soc_tier3_manager;
+
+
+--
+-- Name: TABLE asset_vulnerability; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.asset_vulnerability TO soc_tier1;
+GRANT INSERT,UPDATE ON TABLE public.asset_vulnerability TO soc_tier2;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.asset_vulnerability TO soc_tier3_manager;
+
+
+--
+-- Name: TABLE incident; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE public.incident TO soc_tier1;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.incident TO soc_tier3_manager;
+
+
+--
+-- Name: SEQUENCE incident_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,USAGE ON SEQUENCE public.incident_id_seq TO soc_tier1;
+GRANT SELECT,USAGE ON SEQUENCE public.incident_id_seq TO soc_tier3_manager;
+
+
+--
+-- Name: TABLE vulnerability; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.vulnerability TO soc_tier1;
+GRANT INSERT,UPDATE ON TABLE public.vulnerability TO soc_tier2;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.vulnerability TO soc_tier3_manager;
+
+
+SET search_path TO public;
 
 
 --
